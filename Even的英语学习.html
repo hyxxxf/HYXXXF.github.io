@@ -824,9 +824,33 @@ function showWord(i){
   </div>`;
 }
 function setRate(r,btn){rate=r;document.querySelectorAll(".rate-tabs button").forEach(b=>b.classList.remove("active"));btn.classList.add("active");speak(todayWords()[wordIdx][0],rate)}
+/* ===== 麦克风/语音识别 兼容处理（手机 / 微信 / 平板通用提示） ===== */
+function micInWeChat(){return /MicroMessenger/i.test(navigator.userAgent||"")}
+function micOpenText(){
+  if(micInWeChat())return '微信内不支持语音识别：请点右上角「···」→「在浏览器打开」（选 Safari / 手机浏览器）后再跟读';
+  return '当前浏览器不支持语音识别：请换用 Safari / Chrome / Edge 打开';
+}
+function micAdvice(err){
+  const wx=micInWeChat();
+  if(err==="not-allowed"||err==="service-not-allowed")
+    return wx?'微信内没有麦克风权限：请点右上角「···」→「在浏览器打开」后再试':'麦克风权限被拒绝：请点地址栏的 🔒 / 设置图标 → 允许麦克风 → 刷新页面后重试';
+  if(err==="aborted")
+    return wx?'微信内置浏览器不支持语音识别：请点右上角「···」→「在浏览器打开」后再跟读':'识别被中断了：请确认只开了一个页面并已允许麦克风，再点一次麦克风重试';
+  if(err==="no-speech")return '没听到声音：靠近麦克风，把单词 / 句子读出声，读完停一下再试';
+  if(err==="audio-capture")return '没有检测到麦克风：请检查设备麦克风是否可用';
+  if(err==="network")return '语音识别需要联网：请检查网络；若仍失败，换用 Edge 浏览器打开（部分网络下 Chrome 的识别服务连不上）';
+  if(err==="language-not-supported")return '当前浏览器不支持英语识别：请换用 Safari / Edge / Chrome 打开';
+  return '识别失败（'+err+'）：请检查麦克风权限后重试';
+}
+function micFailHTML(err,tag){
+  const t=tag||"span";
+  const cls=(t==="div")?"nce-tip":"sub";
+  const style=(t==="div")?' style="border-color:var(--red)"':'';
+  return '<'+t+' class="'+cls+'"'+style+'>⚠️ '+micAdvice(err)+'</'+t+'>';
+}
 function shadow(word){
   const SR=window.webkitSpeechRecognition||window.SpeechRecognition,box=document.getElementById("shadowRes");
-  if(!SR){box.innerHTML='<span class="sub">⚠️ 跟读纠音请用 Edge/Chrome 打开</span>';return}
+  if(!SR){box.innerHTML='<span class="sub">⚠️ '+micOpenText()+'</span>';return}
   box.innerHTML='<span class="pill y">🎤 请朗读：'+word+' ……</span>';
   const rec=new SR();rec.lang="en-GB";rec.interimResults=false;
   rec.onresult=e=>{
@@ -835,7 +859,7 @@ function shadow(word){
     box.innerHTML=`<span class="pill ${ok?'g':'r'}">${ok?'✅ 发音很棒！':'🔊 再试一次，你读的是：'+said}</span>`;
     if(ok)toast("🎉 跟读正确！");
   };
-  rec.onerror=e=>{box.innerHTML='<span class="sub">⚠️ 麦克风未启用（'+e.error+'）</span>'};
+  rec.onerror=e=>{box.innerHTML=micFailHTML(e.error)+'<div class="sub" style="margin-top:6px">💡 也可以先点 🔊 听原音、自己跟读一遍，再点「学会下一个」继续</div>'};
   rec.start();
 }
 function finishWord(i){
@@ -1043,7 +1067,7 @@ function nceShadowStep(){
 }
 function nceRec(target){
   const SR=window.webkitSpeechRecognition||window.SpeechRecognition,box=document.getElementById("nceShadowRes");
-  if(!SR){box.innerHTML='<span class="sub">⚠️ 请用 Edge/Chrome 并允许麦克风</span>';return}
+  if(!SR){box.innerHTML='<span class="sub">⚠️ '+micOpenText()+'</span>';return}
   box.innerHTML='<span class="pill y">🎤 正在听…</span>';
   const rec=new SR();rec.lang="en-GB";rec.interimResults=false;
   rec.onresult=e=>{
@@ -1053,7 +1077,7 @@ function nceRec(target){
     box.innerHTML=`<span class="pill ${score>=70?'g':'r'}">你读：${said} · 匹配度 ${score}%</span>`;
     if(score<70){S.wrongBook.raz.push({text:target,date:todayStr()});save()}
   };
-  rec.onerror=e=>{box.innerHTML='<span class="sub">⚠️ 识别失败（'+e.error+'）</span>'};
+  rec.onerror=e=>{box.innerHTML=micFailHTML(e.error)};
   rec.start();
 }
 function markNceDone(){
@@ -1140,7 +1164,7 @@ function razShadowStep(){
 }
 function razRecognition(target){
   const SR=window.webkitSpeechRecognition||window.SpeechRecognition,box=document.getElementById("razScore");
-  if(!SR){box.innerHTML='<span class="sub">⚠️ 请用 Edge/Chrome 并允许麦克风</span>';return}
+  if(!SR){box.innerHTML='<span class="sub">⚠️ '+micOpenText()+'</span>';return}
   box.innerHTML='<span class="pill y">🎤 正在听…</span>';
   const rec=new SR();rec.lang="en-GB";rec.interimResults=false;
   rec.onresult=e=>{
@@ -1151,7 +1175,7 @@ function razRecognition(target){
     if(score<70){S.wrongBook.raz.push({text:target,date:todayStr()});save()}
     razShadowNext();
   };
-  rec.onerror=e=>{box.innerHTML='<span class="sub">⚠️ 识别失败（'+e.error+'）</span>'};
+  rec.onerror=e=>{box.innerHTML=micFailHTML(e.error)};
   rec.start();
 }
 function razShadowNext(){razShadowIdx++;closeModal();setTimeout(razShadowStep,200)}
@@ -1176,7 +1200,7 @@ function toggleRecord(key){
       stream.getTracks().forEach(t=>t.stop());toast("录音已保存，可回听复盘");
     };
     razRecorder.start();box.innerHTML='<div class="pill r" style="margin-top:12px">⏺️ 录音中…再次点击停止</div>';
-  }).catch(()=>toast("⚠️ 无法使用麦克风，请检查权限"));
+  }).catch(()=>{box.innerHTML=micFailHTML("not-allowed");toast("⚠️ 无法使用麦克风")});
 }
 function favCurrent(){
   const list=S.razVideos.filter(v=>v.level===razLevel),key=list[razVideoIdx].name;
@@ -1551,7 +1575,7 @@ function ncrShadow(i){
     box.innerHTML=`<div class="nce-tip" style="border-color:${score>=80?'var(--green)':'var(--na)'}">🎤 你读：<b>${said}</b><br>✅ 匹配度 <b style="font-size:20px">${score}%</b> ${score>=80?'太棒了！发音很标准！':'再听一遍原句，慢慢跟读一次吧～'}${score<70?'<br><button class="nce-btn sm" onclick="ncrShadow('+i+')">🔁 再读一次</button>':''}</div>`;
     if(score<70){S.wrongBook.raz.push({text:target,date:todayStr()});save()}
   };
-  rec.onerror=e=>{box.innerHTML='<div class="nce-tip" style="border-color:var(--red)">⚠️ 麦克风未启用或识别失败（'+e.error+'），请允许麦克风权限</div>'};
+  rec.onerror=e=>{box.innerHTML=micFailHTML(e.error,'div')};
   rec.start();
 }
 function nceRenderText(){
@@ -1618,7 +1642,7 @@ function nceShadow(){
     const score=Math.round(m/a.split(" ").length*100);
     box.innerHTML=`<div class="nce-tip" style="border-color:${score>=80?'var(--green)':'var(--na)'}">🎤 你读的是：<b>${said}</b><br>✅ 匹配度：<b style="font-size:20px">${score}%</b> ${score>=80?'太棒了！发音很标准！':'再听一遍原句，慢慢跟读一次吧～'}</div>`;
   };
-  rec.onerror=e=>{box.innerHTML=`<div class="nce-tip" style="border-color:var(--red)">⚠️ 麦克风未启用或识别失败（${e.error}）。请在浏览器地址栏允许麦克风权限。</div>`};
+  rec.onerror=e=>{box.innerHTML=micFailHTML(e.error,'div')};
   rec.start();
 }
 
