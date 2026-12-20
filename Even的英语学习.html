@@ -719,13 +719,22 @@ function toggleNav(force){
   document.body.style.overflow=on?"hidden":"";
 }
 function closeNav(){const a=document.querySelector("aside");if(a&&a.classList.contains("open"))toggleNav(false)}
-function go(v){if(typeof stopBattle==="function")stopBattle();
+function go(v,fromPop){if(typeof stopBattle==="function")stopBattle();
   closeNav();
+  const prev=cur;
   cur=v;stopSpeak();
   document.querySelectorAll(".nav-item").forEach(n=>n.classList.toggle("active",n.dataset.nav===v));
   const R={home:renderHome,word:renderWord,raz:renderRaz,listen:renderListen,read:renderRead,practice:renderPractice,nce:renderNce,garden:renderGarden,parent:renderParent};
   (R[v]||renderHome)();updateHeader();
+  if(!fromPop){try{
+    if(v!==prev)history.pushState({view:v},"");
+    else if(!history.state||history.state.view!==v)history.replaceState({view:v},"");
+  }catch(e){}}
 }
+window.addEventListener("popstate",e=>{
+  const v=(e.state&&e.state.view)||"home";
+  if(v!==cur)go(v,true);
+});
 
 /* ==================== 首页 ==================== */
 function renderHome(){
@@ -848,6 +857,20 @@ function micFailHTML(err,tag){
   const style=(t==="div")?' style="border-color:var(--red)"':'';
   return '<'+t+' class="'+cls+'"'+style+'>⚠️ '+micAdvice(err)+'</'+t+'>';
 }
+
+function speakZh(text,cb){
+  if(!('speechSynthesis' in window)){cb&&cb();return}
+  try{
+    speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(text);u.lang="zh-CN";u.rate=1;u.pitch=1;
+    let done=false;const fin=()=>{if(done)return;done=true;cb&&cb()};
+    u.onend=fin;u.onerror=fin;setTimeout(fin,6000);
+    speechSynthesis.speak(u);
+  }catch(e){cb&&cb()}
+}
+function micVoiceWrong(msg,word){
+  speakZh(msg,()=>{if(word)setTimeout(()=>speak(word),150)});
+}
 function shadow(word){
   const SR=window.webkitSpeechRecognition||window.SpeechRecognition,box=document.getElementById("shadowRes");
   if(!SR){box.innerHTML='<span class="sub">⚠️ '+micOpenText()+'</span>';return}
@@ -858,6 +881,7 @@ function shadow(word){
     const ok=said.toLowerCase().replace(/[^a-z]/g,"")===word.toLowerCase().replace(/[^a-z]/g,"");
     box.innerHTML=`<span class="pill ${ok?'g':'r'}">${ok?'✅ 发音很棒！':'🔊 再试一次，你读的是：'+said}</span>`;
     if(ok)toast("🎉 跟读正确！");
+    else micVoiceWrong("不对哦，再听一遍，跟着读一次吧",word);
   };
   rec.onerror=e=>{box.innerHTML=micFailHTML(e.error)+'<div class="sub" style="margin-top:6px">💡 也可以先点 🔊 听原音、自己跟读一遍，再点「学会下一个」继续</div>'};
   rec.start();
@@ -1075,7 +1099,7 @@ function nceRec(target){
     const a=target.toLowerCase().replace(/[^a-z ]/g,""),b=said.toLowerCase().replace(/[^a-z ]/g,"");
     const score=Math.round(a.split(" ").filter(w=>b.includes(w)).length/a.split(" ").length*100);
     box.innerHTML=`<span class="pill ${score>=70?'g':'r'}">你读：${said} · 匹配度 ${score}%</span>`;
-    if(score<70){S.wrongBook.raz.push({text:target,date:todayStr()});save()}
+    if(score<70){S.wrongBook.raz.push({text:target,date:todayStr()});save();micVoiceWrong("还不太对，匹配度是"+score+"%。再听一遍原句，慢慢跟读一次吧")}
   };
   rec.onerror=e=>{box.innerHTML=micFailHTML(e.error)};
   rec.start();
@@ -1172,7 +1196,7 @@ function razRecognition(target){
     const a=target.toLowerCase().replace(/[^a-z ]/g,""),b=said.toLowerCase().replace(/[^a-z ]/g,"");
     const score=Math.round(a.split(" ").filter(w=>b.includes(w)).length/a.split(" ").length*100);
     box.innerHTML=`<span class="pill ${score>=70?'g':'r'}">你读：${said} · 匹配度 ${score}%</span>`;
-    if(score<70){S.wrongBook.raz.push({text:target,date:todayStr()});save()}
+    if(score<70){S.wrongBook.raz.push({text:target,date:todayStr()});save();micVoiceWrong("还不太对，匹配度是"+score+"%。再听一遍原句，慢慢跟读一次吧")}
     razShadowNext();
   };
   rec.onerror=e=>{box.innerHTML=micFailHTML(e.error)};
@@ -1574,6 +1598,7 @@ function ncrShadow(i){
     const score=Math.round(words.filter(w=>B.includes(w)).length/words.length*100);
     box.innerHTML=`<div class="nce-tip" style="border-color:${score>=80?'var(--green)':'var(--na)'}">🎤 你读：<b>${said}</b><br>✅ 匹配度 <b style="font-size:20px">${score}%</b> ${score>=80?'太棒了！发音很标准！':'再听一遍原句，慢慢跟读一次吧～'}${score<70?'<br><button class="nce-btn sm" onclick="ncrShadow('+i+')">🔁 再读一次</button>':''}</div>`;
     if(score<70){S.wrongBook.raz.push({text:target,date:todayStr()});save()}
+    if(score<80)micVoiceWrong("还差一点，匹配度是"+score+"%。再听一遍原句，慢慢跟读一次吧")
   };
   rec.onerror=e=>{box.innerHTML=micFailHTML(e.error,'div')};
   rec.start();
@@ -1641,6 +1666,7 @@ function nceShadow(){
     const m=a.split(" ").filter(w=>b.includes(w)).length;
     const score=Math.round(m/a.split(" ").length*100);
     box.innerHTML=`<div class="nce-tip" style="border-color:${score>=80?'var(--green)':'var(--na)'}">🎤 你读的是：<b>${said}</b><br>✅ 匹配度：<b style="font-size:20px">${score}%</b> ${score>=80?'太棒了！发音很标准！':'再听一遍原句，慢慢跟读一次吧～'}</div>`;
+    if(score<80)micVoiceWrong("还差一点，匹配度是"+score+"%。再听一遍原句，慢慢跟读一次吧");
   };
   rec.onerror=e=>{box.innerHTML=micFailHTML(e.error,'div')};
   rec.start();
@@ -2428,6 +2454,7 @@ function showWrongBook(type){
 function closeModal(){document.getElementById("modalBg").classList.remove("show")}
 function openModal(html){document.getElementById("modal").innerHTML=html;document.getElementById("modalBg").classList.add("show")}
 
+try{history.replaceState({view:"home"},"")}catch(e){}
 updateHeader();renderHome();
 window.addEventListener("resize",()=>{if(window.innerWidth>1000)closeNav();});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeNav()});
